@@ -18,7 +18,8 @@ unchanged from the training run `road_q` (2026-11-23). The model's own metadata 
 `dataset/` holds exactly the photos of this run: 4,279 training and 584 validation photos, each with a YOLO
 label file (`labels/`, one line per box: class x-center y-center width height, as fractions).
 `train.txt` lists some training photos more than once (5,055 lines), as in training, so the rarer
-classes are seen more often. The 1,135 test photos used for the mAP in `models/README.md` are not included.
+classes are seen more often. The training photos are split into `part_1` to `part_5` (900 each at most),
+because GitHub's web page shows only 1,000 files per folder. The 1,135 test photos used for the mAP in `models/README.md` are not included.
 
 Photo sources and licences are in [../models/README.md](../models/README.md) (RDD2022, a speed-breaker
 dataset, and pothole datasets); credit them when sharing. File name prefixes show the source:
