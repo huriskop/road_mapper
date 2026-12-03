@@ -1,0 +1,10 @@
+path: C:/Users/ibila/road_mapper_training/ds
+train: train_q.txt
+val: val_q.txt
+test: images/test
+names:
+  0: longitudinal_crack
+  1: transverse_crack
+  2: alligator_crack
+  3: pothole
+  4: speed_bump
