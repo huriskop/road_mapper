@@ -64,7 +64,6 @@ class Monitor:
     def __init__(self, args: argparse.Namespace) -> None:
         data = Path(args.data)
         self.fallback = args.fallback_location
-        self.location_name = args.location_name
         self.imu, self.gps, self.camera = Imu(), Gps(args.gps_port, args.gps_baud), Camera(rotation=args.rotation)
         self.store = CaptureStore(data / "captures", max_bytes=args.max_capture_mb * 1024 * 1024)
         self.incidents = Incidents(data / "incidents.json")
@@ -105,18 +104,8 @@ class Monitor:
             out["image"] = "data:image/jpeg;base64," + base64.b64encode(labelled).decode()
         return out
 
-    def gps_state(self) -> dict:
-        """The GPS reading; without a satellite fix, the position given with --fallback-location."""
-        gps = self.gps.snapshot()
-        gps["set_position"] = False
-        if not gps["fix"] and self.fallback:
-            where = f" ({self.location_name})" if self.location_name else ""
-            gps.update(lat=self.fallback[0], lng=self.fallback[1], ok=True, set_position=True,
-                       status=f"using the set position{where}; no satellite fix")
-        return gps
-
     def state(self) -> dict:
-        return {"t": time.time(), "imu": self.imu.snapshot(), "gps": self.gps_state(), "camera": self.camera.info(),
+        return {"t": time.time(), "imu": self.imu.snapshot(), "gps": self.gps.snapshot(), "camera": self.camera.info(),
                 "trigger": self.trigger.info(), "detector": self.analyzer.info()}
 
 
@@ -299,7 +288,6 @@ def main() -> None:
     ap.add_argument("--pothole-conf", type=float, help="pothole model confidence cut-off (0-1, default 0.25)")
     ap.add_argument("--fallback-location", type=parse_location, metavar="LAT,LNG",
                     help="position for jolts while the GPS has no fix")
-    ap.add_argument("--location-name", default="", help="name of that position, shown on the GPS panel")
     ap.add_argument("--roi", type=parse_roi, metavar="X0,Y0,X1,Y1", help="analyze only this part of each photo (fractions)")
     ap.add_argument("--rotation", type=int, choices=(0, 180), default=180,
                     help="turn the camera picture (default 180: our camera is mounted upside down)")

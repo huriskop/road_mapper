@@ -244,7 +244,7 @@ const Bench = (() => {
 
     const gb = $("gpsBadge");
     if (gb) {
-      const [cls, text] = gps.fix ? ["ok", "fix"] : gps.set_position ? ["ok", "set position"] : ["bad", "no fix"];
+      const [cls, text] = gps.fix ? ["ok", "fix"] : ["bad", "no fix"];
       gb.className = "badge " + cls;
       gb.textContent = text;
     }
