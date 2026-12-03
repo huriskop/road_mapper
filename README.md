@@ -16,6 +16,13 @@ the detection and the web pages. `run.py` refuses to start on any other computer
 python3 run.py
 ```
 
+To auto-start on boot on the Pi, edit the user/paths in [`road-mapper.service`](road-mapper.service) if needed and install it:
+
+```bash
+sudo cp road-mapper.service /etc/systemd/system/
+sudo systemctl enable --now road-mapper
+```
+
 | Page | What it shows |
 |---|---|
 | `http://<pi-address>:8080/` | Equipment check: live camera, MPU-6050, GPS, test photo |

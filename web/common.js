@@ -244,7 +244,7 @@ const Bench = (() => {
 
     const gb = $("gpsBadge");
     if (gb) {
-      const [cls, text] = gps.fix ? ["ok", "fix"] : ["bad", "no fix"];
+      const [cls, text] = gps.fix ? ["ok", "fix"] : gps.set_position ? ["ok", "set position"] : ["bad", "no fix"];
       gb.className = "badge " + cls;
       gb.textContent = text;
     }
@@ -253,7 +253,7 @@ const Bench = (() => {
     setText("lat", fmt(gps.lat, 6));
     setText("lng", fmt(gps.lng, 6));
     setText("alt", fmt(gps.alt, 1, " m"));
-    setText("sats", gps.sats ?? "—");
+    setText("sats", (gps.sats ?? "—") + (gps.in_view != null ? ` used / ${gps.in_view} in view` : ""));
     setText("hdop", fmt(gps.hdop, 1));
     setText("speed", fmt(gps.speed_kmh, 1, " km/h"));
     setText("course", fmt(gps.course, 0, "°"));

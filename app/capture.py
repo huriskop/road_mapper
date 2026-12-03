@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import json
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -10,19 +11,64 @@ from .sensors import Camera, Gps, Imu, now_iso
 
 
 class CaptureStore:
-    """Photos taken by the trigger (or by hand), kept on disk plus a short in-memory log.
+    """Photos taken by the trigger (or by hand), kept on disk plus a persisted recent log.
 
     Every add or update bumps `seq`, so the live stream can send changed entries
     (for example when the detector finishes) as well as new ones."""
 
-    def __init__(self, directory: Path, keep: int = 200) -> None:
+    def __init__(self, directory: Path, keep: int = 200, max_bytes: int = 500 * 1024 * 1024) -> None:
         self.dir = directory
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.log_path = self.dir / "captures.json"
+        self.max_bytes = max_bytes
         self.lock = threading.Lock()
         self.items: collections.deque[dict] = collections.deque(maxlen=keep)
         self.last_id = 0
         self.seq = 0
         self.on_add: list = []          # called as f(item, frame, file_name, clip) after a photo is saved
+        self._load()
+
+    def _load(self) -> None:
+        if not self.log_path.exists():
+            return
+        try:
+            saved = json.loads(self.log_path.read_text())
+        except (OSError, ValueError):
+            return
+        if not isinstance(saved, list):
+            return
+        for item in saved[-self.items.maxlen:]:
+            if isinstance(item, dict) and "id" in item:
+                analysis = item.get("analysis")
+                if isinstance(analysis, dict) and analysis.get("status") in ("queued", "running"):
+                    item["analysis"] = {"status": "skipped", "message": "interrupted by restart"}
+                self.items.append(item)
+        self.last_id = max((i["id"] for i in self.items), default=0)
+        self.seq = max((i.get("seq", 0) for i in self.items), default=0)
+
+    def _save(self) -> None:
+        tmp = self.log_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(self.items), indent=1))
+        tmp.replace(self.log_path)
+
+    def _enforce_disk_budget(self) -> None:
+        if self.max_bytes <= 0:
+            return
+        files = [p for p in self.dir.iterdir() if p.is_file() and p.suffix in (".avi", ".jpg")]
+        total = sum(p.stat().st_size for p in files)
+        if total <= self.max_bytes:
+            return
+        # Remove oldest .avi clips first, then oldest .jpgs, until under budget
+        files.sort(key=lambda p: (0 if p.suffix == ".avi" else 1, p.stat().st_mtime))
+        for p in files:
+            if total <= self.max_bytes:
+                break
+            try:
+                size = p.stat().st_size
+                p.unlink()
+                total -= size
+            except OSError:
+                pass
 
     def add(self, frame: bytes | None, reason: str, peak_g: float | None, gps: dict, when: str,
             clip: list[tuple[float, bytes]] | None = None) -> dict:
@@ -47,6 +93,8 @@ class CaptureStore:
             self.seq += 1
             item["seq"] = self.seq
             self.items.append(item)
+            self._save()
+            self._enforce_disk_budget()
         for f in self.on_add:
             f(item, frame, name, clip)
         return dict(item)
@@ -58,6 +106,9 @@ class CaptureStore:
                     item.update(fields)
                     self.seq += 1
                     item["seq"] = self.seq
+                    self._save()
+                    if "video" in fields or "annotated" in fields:
+                        self._enforce_disk_budget()
                     return
 
     def since(self, last_seq: int) -> list[dict]:

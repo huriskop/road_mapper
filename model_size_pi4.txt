@@ -1,0 +1,21 @@
+Road defect monitor: model size on the Raspberry Pi 4
+=====================================================
+
+File:          models/road_damage_5class_v8n.onnx
+Size:          12.8 MB (12,777,162 bytes)
+Model:         YOLOv8n ("nano", the smallest YOLOv8), 640 x 640 input
+Parameters:    about 3.2 million (12.8 MB / 4 bytes per 32-bit number)
+Speed on Pi 4: about 0.5 s per photo
+               A jolt checks 13 frames, so about 6 s of work per jolt
+Runs with:     OpenCV DNN module (no PyTorch needed)
+Finds:         potholes, speed bumps and cracks, in one model
+
+Compared with the older models it replaced
+------------------------------------------
+pothole_1class.onnx        45 MB   potholes only
+road_anomaly_7class.onnx   99 MB   speed bumps
+Together                  144 MB
+New model                12.8 MB   about 11 times smaller than the two together
+
+Note: the speed figure is from models/README.md. Memory and CPU use on the
+running Pi were not measured.

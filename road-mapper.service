@@ -1,0 +1,15 @@
+[Unit]
+Description=Road defect monitor (camera, IMU, GPS, detector, web server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/road_mapper
+ExecStart=/usr/bin/python3 /home/pi/road_mapper/run.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

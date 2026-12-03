@@ -33,6 +33,7 @@ WEB = ROOT / "web"
 PAGES = {"/": "index.html", "/capture": "capture.html", "/map": "map.html", "/test": "test.html"}
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript", ".jpg": "image/jpeg"}
 VIDEO_FPS = 3        # live view only. Sending much data over Wi-Fi stalls the camera (see README.md)
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
@@ -63,8 +64,9 @@ class Monitor:
     def __init__(self, args: argparse.Namespace) -> None:
         data = Path(args.data)
         self.fallback = args.fallback_location
+        self.location_name = args.location_name
         self.imu, self.gps, self.camera = Imu(), Gps(args.gps_port, args.gps_baud), Camera(rotation=args.rotation)
-        self.store = CaptureStore(data / "captures")
+        self.store = CaptureStore(data / "captures", max_bytes=args.max_capture_mb * 1024 * 1024)
         self.incidents = Incidents(data / "incidents.json")
         self.analyzer = Analyzer(self.store, args.detect, args.pothole_conf, roi=args.roi, on_result=self.to_map)
         self.trigger = Trigger(self.imu, self.camera, self.gps, self.store, args.threshold)
@@ -103,8 +105,18 @@ class Monitor:
             out["image"] = "data:image/jpeg;base64," + base64.b64encode(labelled).decode()
         return out
 
+    def gps_state(self) -> dict:
+        """The GPS reading; without a satellite fix, the position given with --fallback-location."""
+        gps = self.gps.snapshot()
+        gps["set_position"] = False
+        if not gps["fix"] and self.fallback:
+            where = f" ({self.location_name})" if self.location_name else ""
+            gps.update(lat=self.fallback[0], lng=self.fallback[1], ok=True, set_position=True,
+                       status=f"using the set position{where}; no satellite fix")
+        return gps
+
     def state(self) -> dict:
-        return {"t": time.time(), "imu": self.imu.snapshot(), "gps": self.gps.snapshot(), "camera": self.camera.info(),
+        return {"t": time.time(), "imu": self.imu.snapshot(), "gps": self.gps_state(), "camera": self.camera.info(),
                 "trigger": self.trigger.info(), "detector": self.analyzer.info()}
 
 
@@ -133,7 +145,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(path.read_bytes(), MIME.get(path.suffix, "application/octet-stream"))
 
     def _raw(self) -> bytes:
-        return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        length = int(self.headers.get("Content-Length") or 0)
+        if length < 0 or length > MAX_UPLOAD_BYTES:
+            raise ValueError(f"upload too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
+        return self.rfile.read(length)
 
     def _body(self) -> dict:
         data = json.loads(self._raw() or b"{}")
@@ -284,12 +299,14 @@ def main() -> None:
     ap.add_argument("--pothole-conf", type=float, help="pothole model confidence cut-off (0-1, default 0.25)")
     ap.add_argument("--fallback-location", type=parse_location, metavar="LAT,LNG",
                     help="position for jolts while the GPS has no fix")
+    ap.add_argument("--location-name", default="", help="name of that position, shown on the GPS panel")
     ap.add_argument("--roi", type=parse_roi, metavar="X0,Y0,X1,Y1", help="analyze only this part of each photo (fractions)")
     ap.add_argument("--rotation", type=int, choices=(0, 180), default=180,
                     help="turn the camera picture (default 180: our camera is mounted upside down)")
     ap.add_argument("--gps-port", default="/dev/serial0")
     ap.add_argument("--gps-baud", type=int, default=0, help="0 = detect")
     ap.add_argument("--data", default=str(ROOT / "data"), help="folder for photos and incidents.json")
+    ap.add_argument("--max-capture-mb", type=int, default=500, help="max disk space for saved captures in MB (0 = unlimited)")
     args = ap.parse_args()
     require_pi4()
     try:

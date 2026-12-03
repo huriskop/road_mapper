@@ -214,8 +214,9 @@ class Gps:
         self.error = None
         self.port, self.baud = port, baud
         self.d = {"fix": False, "quality": 0, "sats": None, "hdop": None, "lat": None, "lng": None,
-                  "alt": None, "speed_kmh": None, "course": None, "utc": None}
+                  "alt": None, "speed_kmh": None, "course": None, "utc": None, "in_view": None}
         self.last_line, self.sentences, self.last_rx = "", 0, 0.0
+        self.started = time.monotonic()
         self._serial = None
         threading.Thread(target=self._read_serial, daemon=True, name="gps").start()
 
@@ -231,6 +232,9 @@ class Gps:
             out["status"] = "detecting baud rate…"
         elif age is None or age > 3:
             out["status"] = f"no data on {self.port}: check TX->RX wiring, baud rate and that serial is enabled"
+        elif not out["fix"] and out["in_view"] == 0 and time.monotonic() - self.started > 60:
+            out["status"] = ("receiving, but no satellites in view: the antenna has no sky. Take it outdoors "
+                             "or to a window, ceramic side up")
         elif not out["fix"]:
             out["status"] = "receiving, no fix yet (needs open sky; first fix can take a few minutes)"
         else:
@@ -273,10 +277,24 @@ class Gps:
             best = self.BAUD_RATES[0]
         self._serial.baudrate = self.baud = best
 
+    def _enable_gsv(self) -> None:
+        """Ask a u-blox module for GSV (satellites in view), which our module had switched off. RAM only,
+        nothing is saved on the module; other modules ignore the message."""
+        msg = bytes([0x06, 0x01, 8, 0, 0xF0, 0x03, 0, 1, 0, 0, 0, 0])   # CFG-MSG: NMEA GSV on UART1
+        a = b = 0
+        for x in msg:
+            a = (a + x) & 255
+            b = (b + a) & 255
+        try:
+            self._serial.write(b"\xb5\x62" + msg + bytes([a, b]))
+        except Exception:
+            pass
+
     def _read_serial(self) -> None:
         self._open()
         if not self.baud:
             self._detect_baud()
+        self._enable_gsv()
         while True:
             try:
                 raw = self._serial.readline()
@@ -308,11 +326,13 @@ class Gps:
                     if f[1]:
                         self.d["utc"] = f"{f[1][0:2]}:{f[1][2:4]}:{f[1][4:6]}"
                     if f[2] == "A":
-                        self.d.update(lat=_nmea_deg(f[3], f[4]), lng=_nmea_deg(f[5], f[6]),
+                        self.d.update(fix=True, lat=_nmea_deg(f[3], f[4]), lng=_nmea_deg(f[5], f[6]),
                                       speed_kmh=round(float(f[7] or 0) * 1.852, 1),
                                       course=float(f[8]) if f[8] else None)
                     else:
                         self.d["fix"] = False
+                elif kind == "GSV" and len(f) > 3 and f[0][1:3] in ("GP", "GN"):
+                    self.d["in_view"] = int(f[3] or 0)
             except ValueError:
                 pass                                          # malformed field: skip the sentence
 
@@ -325,16 +345,17 @@ class Camera:
     that cannot be opened or stops sending frames is reported as an error and restarted until it
     works. Meanwhile latest() returns no frame, so an old picture is never saved as a new photo.
 
-    It also keeps the last BUFFER_S seconds of frames (about 7 MB at 640x480, 20 fps): by the time a
+    It also keeps the last BUFFER_S seconds of frames (about 8 MB at 640x480, 24 fps): by the time a
     wheel hits a pothole the camera has already passed it, so the detector looks back through them."""
 
     STALL_S = 3.0        # no frame for this long: restart the camera
     STALE_S = 1.0        # a frame older than this is not a photo of "now"
     RETRY_S = 2.0        # pause before each restart
     BUFFER_S = 6.5       # seconds of video kept in memory (a little over the 6 s look-back)
+    START = b"\xff\xd8"  # first two bytes of every JPEG
     END = b"\xff\xd9"    # last two bytes of every JPEG
 
-    def __init__(self, size: tuple[int, int] = (640, 480), fps: int = 20, rotation: int = 180) -> None:
+    def __init__(self, size: tuple[int, int] = (640, 480), fps: int = 24, rotation: int = 180) -> None:
         """rotation: 180 for a camera mounted upside down (ours is), 0 otherwise."""
         self.error: str | None = None
         self.size, self.fps = size, 0.0
@@ -360,9 +381,18 @@ class Camera:
             if not chunk:
                 raise RuntimeError("rpicam-vid ended")
             buf += chunk
-            *done, buf = buf.split(self.END)
-            for body in done:
-                yield body + self.END
+            while True:
+                soi = buf.find(self.START)
+                if soi == -1:
+                    buf = buf[-1:]                            # keep trailing 0xff in case SOI spans chunks
+                    break
+                eoi = buf.find(self.END, soi + 2)
+                if eoi == -1:
+                    if soi > 0:
+                        buf = buf[soi:]
+                    break
+                yield buf[soi:eoi + 2]
+                buf = buf[eoi + 2:]
 
     def _run(self) -> None:
         while not self._stop.is_set():
