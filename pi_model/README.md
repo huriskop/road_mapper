@@ -11,19 +11,32 @@ unchanged from the training run `road_q` (2026-11-23). The model's own metadata 
 | `data_q.yaml` | The dataset file: 5 classes (longitudinal_crack, transverse_crack, alligator_crack, pothole, speed_bump) |
 | `args.yaml` | Every setting Ultralytics used for the run |
 | `results.csv` | Losses and mAP after each epoch |
+| `dataset/` | The photos and labels it trained on (453 MB), with a `data.yaml` that works on any computer |
+
+## The dataset
+
+`dataset/` holds exactly the photos of this run: 4,279 training and 584 validation photos, each with a YOLO
+label file (`labels/`, one line per box: class x-center y-center width height, as fractions).
+`train.txt` lists some training photos more than once (5,055 lines), as in training, so the rarer
+classes are seen more often. The 1,135 test photos used for the mAP in `models/README.md` are not included.
+
+Photo sources and licences are in [../models/README.md](../models/README.md) (RDD2022, a speed-breaker
+dataset, and pothole datasets); credit them when sharing. File name prefixes show the source:
+`Japan_`, `India_`, `United_States_`, `China_`, `Czech_` (RDD2022), `bump_` (speed bumps), `rup_`, `ryu_`, `kb_` (potholes).
 
 ## To train again
 
+From this folder (`pi_model`):
+
 ```bash
 pip install ultralytics
+# in train_q.py change data="ds/data_q.yaml" to data="dataset/data.yaml" and project= to a folder of yours
 python train_q.py
 python -c "from ultralytics import YOLO; YOLO('runs/road_q/weights/best.pt').export(format='onnx', opset=12, simplify=True)"
 ```
 
-- The photos are not in git. `data_q.yaml` points to `C:/Users/ibila/road_mapper_training/ds`, whose
-  `train_q.txt` and `val_q.txt` list the training and validation photos. Change `path:` to your own copy.
-  The photo sources are listed in [../models/README.md](../models/README.md).
-- `train_q.py` expects to find `data_q.yaml` at `ds/data_q.yaml`, and writes to the `project` folder in it.
+- `data_q.yaml` is the original file, kept as a record: it points to the trainer's own laptop.
+  Use `dataset/data.yaml` instead.
 - It trains on an NVIDIA GPU (`device=0`) and uses `ctypes.windll` to keep Windows awake: on another system,
   remove the `SetThreadExecutionState` line. It stops itself after 30 minutes.
 - Ultralytics is AGPL-3.0.

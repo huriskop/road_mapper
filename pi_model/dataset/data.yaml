@@ -1,0 +1,11 @@
+# The dataset the Pi 4 model trained on (run road_q). Same classes and photos as ../data_q.yaml,
+# with paths that work anywhere: run training from the pi_model folder.
+path: dataset
+train: train.txt
+val: val.txt
+names:
+  0: longitudinal_crack
+  1: transverse_crack
+  2: alligator_crack
+  3: pothole
+  4: speed_bump
